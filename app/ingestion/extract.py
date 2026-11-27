@@ -14,7 +14,19 @@ async def extract_text(upload: UploadFile, content: bytes) -> str:
         text = "\n\n".join(page.extract_text() or "" for page in reader.pages)
     elif filename.endswith(".docx"):
         document = DocxDocument(BytesIO(content))
-        parts = [paragraph.text for paragraph in document.paragraphs if paragraph.text]
+        parts = []
+        for paragraph in document.paragraphs:
+            if not paragraph.text.strip():
+                continue
+            style_name = paragraph.style.name.lower() if paragraph.style else ""
+            if style_name.startswith("heading"):
+                level = "1"
+                digits = "".join(character for character in style_name if character.isdigit())
+                if digits:
+                    level = digits[0]
+                parts.append(f"{'#' * min(int(level), 6)} {paragraph.text}")
+            else:
+                parts.append(paragraph.text)
         for table in document.tables:
             parts.extend("\t".join(cell.text for cell in row.cells) for row in table.rows)
         text = "\n".join(parts)

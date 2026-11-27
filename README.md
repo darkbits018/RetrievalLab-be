@@ -2,6 +2,18 @@
 
 Backend for document ingestion, configurable retrieval pipelines, and benchmark evaluation.
 
+## Run locally
+
+```powershell
+py -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+uvicorn app.main:app --reload
+```
+
+The API is available at `http://localhost:8000`; interactive API docs are at `/docs`.
+Health check: `GET /api/v1/health`.
+
 ## Structure
 
 - `app/api/v1/` — versioned HTTP endpoints

@@ -17,6 +17,7 @@ class EvidenceChunk(BaseModel):
     start_char: int
     end_char: int
     section_path: list[str] = Field(default_factory=list)
+    source_pages: list[int] = Field(default_factory=list)
 
 
 class RetrievalResponse(BaseModel):

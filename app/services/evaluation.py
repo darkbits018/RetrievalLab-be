@@ -23,7 +23,7 @@ def _is_relevant(result, passages) -> bool:
     return False
 
 
-def run_evaluation(request: EvaluationRequest) -> EvaluationResponse:
+def validate_evaluation_request(request: EvaluationRequest) -> None:
     unknown = sorted(set(request.strategies) - RETRIEVERS.keys())
     if unknown:
         raise ValueError(f"Unknown strategies: {', '.join(unknown)}.")
@@ -40,6 +40,14 @@ def run_evaluation(request: EvaluationRequest) -> EvaluationResponse:
             if detail is None or passage.end_char > len(detail.text) or passage.start_char >= passage.end_char:
                 raise ValueError(f"Case '{case.id}' has an invalid relevant passage range.")
 
+    case_ids = [case.id for case in request.cases]
+    if len(case_ids) != len(set(case_ids)):
+        raise ValueError("Benchmark case IDs must be unique.")
+
+
+def run_evaluation(request: EvaluationRequest) -> EvaluationResponse:
+    validate_evaluation_request(request)
+    cutoffs = sorted(set(request.cutoffs))
     relevant_totals: dict[str, int] = {}
     for case in request.cases:
         relevant_chunk_ids: set[tuple[str, int]] = set()
@@ -47,7 +55,7 @@ def run_evaluation(request: EvaluationRequest) -> EvaluationResponse:
             detail = document_store.get(document_id)
             if detail is None:
                 continue
-            chunks = chunk_text(detail.text)
+            chunks = chunk_text(detail.text, page_spans=detail.page_spans)
             for chunk in chunks:
                 if any(
                     chunk.start_char < passage.end_char and chunk.end_char > passage.start_char

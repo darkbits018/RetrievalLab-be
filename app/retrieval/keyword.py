@@ -59,5 +59,6 @@ class KeywordRetriever:
                     document_id=document_id, filename=filename, chunk_index=chunk.index,
                     text=chunk.text, score=score, start_char=chunk.start_char,
                     end_char=chunk.end_char, section_path=list(chunk.section_path),
+                    source_pages=list(chunk.source_pages),
                 ))
         return sorted(results, key=lambda item: item.score, reverse=True)[:top_k]

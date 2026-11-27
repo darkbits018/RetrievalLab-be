@@ -18,6 +18,10 @@ class Settings:
     llm_base_url: str = ""
     llm_api_key: str = ""
     llm_model: str = ""
+    faithfulness_judge_model: str = ""
+    embedding_storage_dir: Path = Path("data/embeddings")
+    evaluation_storage_dir: Path = Path("data/evaluations")
+    enable_pdf_ocr: bool = True
 
 
 settings = Settings(
@@ -40,4 +44,8 @@ settings = Settings(
     llm_base_url=os.getenv("LLM_BASE_URL", "").rstrip("/"),
     llm_api_key=os.getenv("LLM_API_KEY", ""),
     llm_model=os.getenv("LLM_MODEL", ""),
+    faithfulness_judge_model=os.getenv("FAITHFULNESS_JUDGE_MODEL", ""),
+    embedding_storage_dir=Path(os.getenv("EMBEDDING_STORAGE_DIR", "data/embeddings")),
+    evaluation_storage_dir=Path(os.getenv("EVALUATION_STORAGE_DIR", "data/evaluations")),
+    enable_pdf_ocr=os.getenv("ENABLE_PDF_OCR", "true").lower() in {"1", "true", "yes"},
 )

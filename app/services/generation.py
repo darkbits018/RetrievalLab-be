@@ -6,12 +6,12 @@ import httpx
 from fastapi import HTTPException
 
 from app.core.config import settings
-from app.schemas.answer import AnswerRequest, AnswerResponse, Citation
+from app.schemas.answer import AnswerRequest, AnswerResponse, Citation, FaithfulnessClaim
 from app.schemas.retrieval import EvidenceChunk, RetrievalRequest
 from app.services.retrieval import run_retrieval
 
 
-def _parse_json_object(content: str) -> dict:
+def _decode_json_object(content: str) -> dict:
     cleaned = content.strip()
     if cleaned.startswith("```"):
         cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.IGNORECASE)
@@ -19,7 +19,14 @@ def _parse_json_object(content: str) -> dict:
         value = json.loads(cleaned)
     except json.JSONDecodeError as error:
         raise HTTPException(status_code=502, detail="Model did not return valid JSON.") from error
-    if not isinstance(value, dict) or not isinstance(value.get("answer"), str):
+    if not isinstance(value, dict):
+        raise HTTPException(status_code=502, detail="Model response must be a JSON object.")
+    return value
+
+
+def _parse_json_object(content: str) -> dict:
+    value = _decode_json_object(content)
+    if not isinstance(value.get("answer"), str):
         raise HTTPException(status_code=502, detail="Model response must contain an answer string.")
     if not isinstance(value.get("citations", []), list):
         raise HTTPException(status_code=502, detail="Model citations must be a list.")
@@ -46,8 +53,52 @@ def _validate_citations(raw_citations: list, evidence: list[EvidenceChunk]) -> l
             chunk_index=key[1],
             quote=quote,
             verified=bool(item and quote.casefold() in item.text.casefold()),
+            source_pages=item.source_pages if item else [],
         ))
     return citations
+
+
+async def _judge_faithfulness(answer: str, evidence: list[EvidenceChunk], model_name: str) -> tuple[float, list[FaithfulnessClaim], float]:
+    evidence_text = [{"source": f"{item.filename} chunk {item.chunk_index}", "text": item.text} for item in evidence]
+    messages = [
+        {"role": "system", "content": (
+            "You are a strict evidence-grounding evaluator. Split the answer into atomic factual claims. "
+            "For each claim decide whether it is directly supported by the supplied evidence. "
+            "Do not use outside knowledge. Return JSON only: {claims:[{claim,supported,explanation}]}"
+        )},
+        {"role": "user", "content": json.dumps({"answer": answer, "evidence": evidence_text})},
+    ]
+    headers = {"Content-Type": "application/json"}
+    if settings.llm_api_key:
+        headers["Authorization"] = f"Bearer {settings.llm_api_key}"
+    started = perf_counter()
+    try:
+        async with httpx.AsyncClient(timeout=90.0) as client:
+            response = await client.post(
+                f"{settings.llm_base_url}/chat/completions", headers=headers,
+                json={"model": model_name, "messages": messages, "temperature": 0},
+            )
+            response.raise_for_status()
+        payload = response.json()
+        content = payload["choices"][0]["message"]["content"]
+        if not isinstance(content, str):
+            raise ValueError("Judge returned an empty message")
+        cleaned = content.strip()
+        if cleaned.startswith("```"):
+            cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.IGNORECASE)
+        parsed = json.loads(cleaned)
+        if not isinstance(parsed, dict):
+            raise ValueError("Judge response must be an object")
+        raw_claims = parsed.get("claims")
+        if not isinstance(raw_claims, list):
+            raise ValueError("Judge response is missing claims list")
+        claims = [FaithfulnessClaim.model_validate(item) for item in raw_claims]
+        if any(not claim.claim.strip() for claim in claims):
+            raise ValueError("Judge returned an empty claim")
+        score = sum(claim.supported for claim in claims) / len(claims) if claims else 1.0
+        return round(score, 4), claims, round((perf_counter() - started) * 1000, 3)
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, AttributeError) as error:
+        raise HTTPException(status_code=502, detail="Faithfulness judge failed to return a valid assessment.") from error
 
 
 async def answer_question(request: AnswerRequest) -> AnswerResponse:
@@ -79,6 +130,7 @@ async def answer_question(request: AnswerRequest) -> AnswerResponse:
             evidence_coverage=0.0,
             retrieval_latency_ms=round(retrieval_latency, 3),
             generation_latency_ms=0.0,
+            faithfulness_score=None,
         )
 
     evidence_payload = [
@@ -136,6 +188,10 @@ async def answer_question(request: AnswerRequest) -> AnswerResponse:
     verified_count = sum(citation.verified for citation in citations)
     precision = verified_count / len(citations) if citations else 0.0
     evidence_coverage = len({(c.document_id, c.chunk_index) for c in citations if c.verified}) / len(retrieval.results)
+    judge_model = settings.faithfulness_judge_model or settings.llm_model
+    faithfulness_score, faithfulness_claims, judge_latency = await _judge_faithfulness(
+        output["answer"], retrieval.results, judge_model
+    )
     return AnswerResponse(
         query=request.query,
         answer=output["answer"],
@@ -148,4 +204,8 @@ async def answer_question(request: AnswerRequest) -> AnswerResponse:
         generation_latency_ms=round(generation_latency, 3),
         input_tokens=usage.get("prompt_tokens"),
         output_tokens=usage.get("completion_tokens"),
+        faithfulness_score=faithfulness_score,
+        faithfulness_judge_model=judge_model,
+        faithfulness_judge_latency_ms=judge_latency,
+        faithfulness_claims=faithfulness_claims,
     )

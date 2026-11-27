@@ -26,7 +26,7 @@ def run_retrieval(request: RetrievalRequest) -> RetrievalResponse:
     for record in records:
         detail = document_store.get(record.id)
         if detail is not None:
-            documents.append((record.id, record.filename, chunk_text(detail.text)))
+            documents.append((record.id, record.filename, chunk_text(detail.text, page_spans=record.page_spans)))
     retriever = RETRIEVERS[request.strategy]
     results = retriever.retrieve(request.query, documents, request.top_k)
     return RetrievalResponse(

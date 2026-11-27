@@ -14,6 +14,13 @@ class Citation(BaseModel):
     chunk_index: int
     quote: str
     verified: bool
+    source_pages: list[int] = Field(default_factory=list)
+
+
+class FaithfulnessClaim(BaseModel):
+    claim: str
+    supported: bool
+    explanation: str
 
 
 class AnswerResponse(BaseModel):
@@ -28,3 +35,7 @@ class AnswerResponse(BaseModel):
     generation_latency_ms: float
     input_tokens: int | None = None
     output_tokens: int | None = None
+    faithfulness_score: float | None = None
+    faithfulness_judge_model: str | None = None
+    faithfulness_judge_latency_ms: float | None = None
+    faithfulness_claims: list[FaithfulnessClaim] = Field(default_factory=list)

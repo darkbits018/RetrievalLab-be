@@ -4,7 +4,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from app.core.config import settings
-from app.schemas.document import DocumentDetail, DocumentList, DocumentRecord
+from app.schemas.document import DocumentDetail, DocumentList, DocumentRecord, PageSpan
 
 
 class DocumentStore:
@@ -15,7 +15,8 @@ class DocumentStore:
         folder = self.root / document_id
         return folder / "metadata.json", folder / "content.txt"
 
-    def create(self, filename: str, media_type: str, size_bytes: int, text: str) -> DocumentDetail:
+    def create(self, filename: str, media_type: str, size_bytes: int, text: str,
+               page_spans: list[PageSpan] | None = None) -> DocumentDetail:
         document_id = str(uuid4())
         metadata_path, text_path = self._paths(document_id)
         metadata_path.parent.mkdir(parents=True, exist_ok=True)
@@ -26,6 +27,7 @@ class DocumentStore:
             size_bytes=size_bytes,
             character_count=len(text),
             uploaded_at=datetime.now(timezone.utc),
+            page_spans=page_spans or [],
         )
         text_path.write_text(text, encoding="utf-8")
         metadata_path.write_text(record.model_dump_json(indent=2), encoding="utf-8")

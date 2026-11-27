@@ -2,6 +2,7 @@ from dataclasses import dataclass
 import re
 
 from app.core.config import settings
+from app.schemas.document import PageSpan
 
 
 @dataclass(frozen=True)
@@ -11,9 +12,11 @@ class TextChunk:
     start_char: int
     end_char: int
     section_path: tuple[str, ...] = ()
+    source_pages: tuple[int, ...] = ()
 
 
-def chunk_text(text: str, size: int | None = None, overlap: int | None = None) -> list[TextChunk]:
+def chunk_text(text: str, size: int | None = None, overlap: int | None = None,
+               page_spans: list[PageSpan] | None = None) -> list[TextChunk]:
     """Chunk within detected sections and carry heading context with each chunk."""
     size = size or settings.chunk_size
     overlap = settings.chunk_overlap if overlap is None else overlap
@@ -54,7 +57,11 @@ def chunk_text(text: str, size: int | None = None, overlap: int | None = None) -
             if body:
                 actual_start = start + len(raw) - len(raw.lstrip())
                 actual_end = end - (len(raw) - len(raw.rstrip()))
-                chunks.append(TextChunk(len(chunks), body, actual_start, actual_end, section_path))
+                source_pages = tuple(sorted({
+                    span.page_number for span in (page_spans or [])
+                    if actual_start < span.end_char and actual_end > span.start_char
+                }))
+                chunks.append(TextChunk(len(chunks), body, actual_start, actual_end, section_path, source_pages))
             if end >= section_end:
                 break
             start = max(start + 1, end - overlap)

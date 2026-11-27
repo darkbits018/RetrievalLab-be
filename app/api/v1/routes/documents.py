@@ -1,7 +1,7 @@
 from fastapi import APIRouter, File, HTTPException, UploadFile, status
 
 from app.core.config import settings
-from app.ingestion.extract import extract_text
+from app.ingestion.extract import extract_document
 from app.schemas.document import DocumentDetail, DocumentList
 from app.services.documents import document_store
 
@@ -18,8 +18,8 @@ async def upload_document(file: UploadFile = File(...)) -> DocumentDetail:
     content = await file.read(settings.max_upload_bytes + 1)
     if len(content) > settings.max_upload_bytes:
         raise HTTPException(status_code=413, detail="File exceeds the configured upload size limit.")
-    text = await extract_text(file, content)
-    return document_store.create(filename, file.content_type or "", len(content), text)
+    extracted = await extract_document(file, content)
+    return document_store.create(filename, file.content_type or "", len(content), extracted.text, extracted.page_spans)
 
 
 @router.get("", response_model=DocumentList)

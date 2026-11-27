@@ -9,6 +9,8 @@ from app.core.config import settings
 from app.schemas.answer import AnswerRequest, AnswerResponse, Citation, FaithfulnessClaim
 from app.schemas.retrieval import EvidenceChunk, RetrievalRequest
 from app.services.retrieval import run_retrieval
+from app.services.embedding_provider import EmbeddingBudgetExceeded, EmbeddingProviderError
+from app.services.llm_quota import reserve_cloudflare_llm
 
 
 def _decode_json_object(content: str) -> dict:
@@ -68,6 +70,7 @@ async def _judge_faithfulness(answer: str, evidence: list[EvidenceChunk], model_
         )},
         {"role": "user", "content": json.dumps({"answer": answer, "evidence": evidence_text})},
     ]
+    reserve_cloudflare_llm(messages, model_name)
     headers = {"Content-Type": "application/json"}
     if settings.llm_api_key:
         headers["Authorization"] = f"Bearer {settings.llm_api_key}"
@@ -76,7 +79,12 @@ async def _judge_faithfulness(answer: str, evidence: list[EvidenceChunk], model_
         async with httpx.AsyncClient(timeout=90.0) as client:
             response = await client.post(
                 f"{settings.llm_base_url}/chat/completions", headers=headers,
-                json={"model": model_name, "messages": messages, "temperature": 0},
+                json={
+                    "model": model_name,
+                    "messages": messages,
+                    "temperature": 0,
+                    "max_tokens": settings.llm_max_output_tokens,
+                },
             )
             response.raise_for_status()
         payload = response.json()
@@ -101,7 +109,7 @@ async def _judge_faithfulness(answer: str, evidence: list[EvidenceChunk], model_
         raise HTTPException(status_code=502, detail="Faithfulness judge failed to return a valid assessment.") from error
 
 
-async def answer_question(request: AnswerRequest) -> AnswerResponse:
+async def answer_question(request: AnswerRequest, workspace_id: str | None = None) -> AnswerResponse:
     if not settings.llm_base_url or not settings.llm_model:
         raise HTTPException(
             status_code=503,
@@ -115,7 +123,11 @@ async def answer_question(request: AnswerRequest) -> AnswerResponse:
             document_ids=request.document_ids,
             top_k=request.top_k,
             strategy=request.strategy,
-        ))
+        ), workspace_id=workspace_id)
+    except EmbeddingBudgetExceeded as error:
+        raise HTTPException(status_code=429, detail=str(error)) from error
+    except EmbeddingProviderError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     retrieval_latency = (perf_counter() - retrieval_started) * 1000
@@ -158,6 +170,7 @@ async def answer_question(request: AnswerRequest) -> AnswerResponse:
             "content": json.dumps({"question": request.query, "evidence": evidence_payload}),
         },
     ]
+    reserve_cloudflare_llm(messages, settings.llm_model)
     headers = {"Content-Type": "application/json"}
     if settings.llm_api_key:
         headers["Authorization"] = f"Bearer {settings.llm_api_key}"
@@ -167,7 +180,12 @@ async def answer_question(request: AnswerRequest) -> AnswerResponse:
             response = await client.post(
                 f"{settings.llm_base_url}/chat/completions",
                 headers=headers,
-                json={"model": settings.llm_model, "messages": messages, "temperature": 0},
+                json={
+                    "model": settings.llm_model,
+                    "messages": messages,
+                    "temperature": 0,
+                    "max_tokens": settings.llm_max_output_tokens,
+                },
             )
             response.raise_for_status()
     except httpx.HTTPStatusError as error:

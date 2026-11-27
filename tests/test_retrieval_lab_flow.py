@@ -217,7 +217,8 @@ class RetrievalLabFlowTests(unittest.TestCase):
                 ], dtype=np.float32)
 
         strategies = ["keyword", "vector", "hybrid"]
-        with patch("app.retrieval.vector._load_model", return_value=TestEncoder()):
+        with patch("app.retrieval.vector.settings", replace(settings, embedding_provider="local")), \
+             patch("app.retrieval.vector._load_model", return_value=TestEncoder()):
             results = [self.client.post(
                 "/api/v1/retrieval/search",
                 json={"query": "What is recall?", "strategy": strategy, "top_k": 3},
@@ -234,6 +235,7 @@ class RetrievalLabFlowTests(unittest.TestCase):
         )
         with patch("app.services.generation.settings", generation_settings), \
              patch("app.services.generation.httpx.AsyncClient", FakeAnswerProviderClient), \
+             patch("app.retrieval.vector.settings", replace(settings, embedding_provider="local")), \
              patch("app.retrieval.vector._load_model", return_value=TestEncoder()):
             answer = self.client.post(
                 "/api/v1/answers",
@@ -266,7 +268,8 @@ class RetrievalLabFlowTests(unittest.TestCase):
         )
         self.assertEqual(benchmark.status_code, 201, benchmark.text)
         benchmark_id = benchmark.json()["id"]
-        with patch("app.retrieval.vector._load_model", return_value=TestEncoder()):
+        with patch("app.retrieval.vector.settings", replace(settings, embedding_provider="local")), \
+             patch("app.retrieval.vector._load_model", return_value=TestEncoder()):
             run = self.client.post(f"/api/v1/evaluation/benchmarks/{benchmark_id}/run")
         self.assertEqual(run.status_code, 200, run.text)
         run_result = run.json()

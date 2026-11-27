@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from app.core.config import settings
 from app.schemas.document import DocumentDetail, DocumentList, DocumentRecord, PageSpan
+from app.services.workspace_session import scoped_root
 
 
 class DocumentStore:
@@ -48,3 +49,7 @@ class DocumentStore:
 
 
 document_store = DocumentStore()
+
+
+def get_document_store(workspace_id: str) -> DocumentStore:
+    return DocumentStore(scoped_root(settings.storage_dir, workspace_id))

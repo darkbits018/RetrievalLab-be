@@ -1,0 +1,2 @@
+# Install after requirements.txt only when EMBEDDING_PROVIDER=local is desired.
+sentence-transformers>=3.0,<6.0

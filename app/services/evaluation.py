@@ -10,7 +10,7 @@ from app.schemas.evaluation import (
 )
 from app.schemas.retrieval import RetrievalRequest
 from app.retrieval.chunking import chunk_text
-from app.services.documents import document_store
+from app.services.documents import document_store, get_document_store
 from app.services.retrieval import RETRIEVERS, run_retrieval
 
 
@@ -23,7 +23,7 @@ def _is_relevant(result, passages) -> bool:
     return False
 
 
-def validate_evaluation_request(request: EvaluationRequest) -> None:
+def validate_evaluation_request(request: EvaluationRequest, workspace_id: str | None = None) -> None:
     unknown = sorted(set(request.strategies) - RETRIEVERS.keys())
     if unknown:
         raise ValueError(f"Unknown strategies: {', '.join(unknown)}.")
@@ -31,12 +31,13 @@ def validate_evaluation_request(request: EvaluationRequest) -> None:
     if any(cutoff < 1 or cutoff > 50 for cutoff in cutoffs):
         raise ValueError("Cutoffs must be between 1 and 50.")
 
-    stored_ids = {record.id for record in document_store.list().items}
+    store = get_document_store(workspace_id) if workspace_id else document_store
+    stored_ids = {record.id for record in store.list().items}
     for case in request.cases:
         for passage in case.relevant_passages:
             if passage.document_id not in stored_ids:
                 raise ValueError(f"Case '{case.id}' references unknown document '{passage.document_id}'.")
-            detail = document_store.get(passage.document_id)
+            detail = store.get(passage.document_id)
             if detail is None or passage.end_char > len(detail.text) or passage.start_char >= passage.end_char:
                 raise ValueError(f"Case '{case.id}' has an invalid relevant passage range.")
 
@@ -45,14 +46,15 @@ def validate_evaluation_request(request: EvaluationRequest) -> None:
         raise ValueError("Benchmark case IDs must be unique.")
 
 
-def run_evaluation(request: EvaluationRequest) -> EvaluationResponse:
-    validate_evaluation_request(request)
+def run_evaluation(request: EvaluationRequest, workspace_id: str | None = None) -> EvaluationResponse:
+    validate_evaluation_request(request, workspace_id)
+    store = get_document_store(workspace_id) if workspace_id else document_store
     cutoffs = sorted(set(request.cutoffs))
     relevant_totals: dict[str, int] = {}
     for case in request.cases:
         relevant_chunk_ids: set[tuple[str, int]] = set()
         for document_id in {passage.document_id for passage in case.relevant_passages}:
-            detail = document_store.get(document_id)
+            detail = store.get(document_id)
             if detail is None:
                 continue
             chunks = chunk_text(detail.text, page_spans=detail.page_spans)
@@ -76,7 +78,7 @@ def run_evaluation(request: EvaluationRequest) -> EvaluationResponse:
                 document_ids=document_ids,
                 top_k=max_k,
                 strategy=strategy,
-            ))
+            ), workspace_id=workspace_id)
             latency_ms = (perf_counter() - started) * 1000
             flags = [_is_relevant(result, case.relevant_passages) for result in response.results]
             relevant_count = sum(

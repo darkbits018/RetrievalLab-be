@@ -26,6 +26,7 @@ class KeywordRetriever:
         query: str,
         documents: list[tuple[str, str, list[TextChunk]]],
         top_k: int,
+        workspace_id: str | None = None,
     ) -> list[EvidenceChunk]:
         candidates = [
             (document_id, filename, chunk, tokenize(chunk.text))

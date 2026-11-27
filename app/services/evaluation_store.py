@@ -10,6 +10,7 @@ from app.schemas.evaluation import (
     EvaluationResponse,
     EvaluationRun,
 )
+from app.services.workspace_session import scoped_root
 
 
 class EvaluationStore:
@@ -83,3 +84,7 @@ class EvaluationStore:
 
 
 evaluation_store = EvaluationStore()
+
+
+def get_evaluation_store(workspace_id: str) -> EvaluationStore:
+    return EvaluationStore(scoped_root(settings.evaluation_storage_dir, workspace_id))

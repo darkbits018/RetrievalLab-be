@@ -14,6 +14,17 @@ uvicorn app.main:app --reload
 The API is available at `http://localhost:8000`; interactive API docs are at `/docs`.
 Health check: `GET /api/v1/health`.
 
+## Document API
+
+- `POST /api/v1/documents` — upload one PDF, DOCX, or Markdown file as multipart field `file`.
+- `GET /api/v1/documents` — list uploaded document metadata.
+- `GET /api/v1/documents/{document_id}` — retrieve metadata and extracted text.
+
+Uploads and extracted text are stored under `data/documents/` by default. Set
+`STORAGE_DIR`, `MAX_UPLOAD_BYTES`, or comma-separated `CORS_ORIGINS` to configure
+storage, the upload limit, and allowed frontend origins. Scanned PDF OCR is not
+included yet; PDFs need a usable text layer.
+
 ## Structure
 
 - `app/api/v1/` — versioned HTTP endpoints
